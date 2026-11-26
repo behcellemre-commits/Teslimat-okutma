@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Mobil Barkod & Sayım</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172033;background:#f3f5f8}
+*{box-sizing:border-box}body{margin:0;padding:16px;max-width:760px;margin:auto}
+h1{font-size:24px;margin:6px 0}p{color:#64748b}.panel{background:white;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 2px 10px #0000000b}
+button,input,select{font:inherit;border-radius:12px;padding:12px;border:1px solid #cbd5e1}
+button{background:#155eef;color:white;border:0;font-weight:650;width:100%;margin:5px 0;cursor:pointer}
+button.secondary{background:#e8eefb;color:#174ea6}button.danger{background:#b42318}
+input{width:100%;background:#fff;margin:5px 0}label{display:block;font-size:14px;font-weight:600;margin-top:8px}
+#video{width:100%;border-radius:12px;background:#111;max-height:300px;display:none}#scanStatus{font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 5px;border-bottom:1px solid #e5e7eb;overflow-wrap:anywhere}th{background:#f8fafc}
+.small{font-size:12px;color:#64748b}.row{display:flex;gap:8px}.row>*{flex:1}.stat{font-size:24px;font-weight:750}
+</style>
+</head>
+<body>
+<h1>📦 Mobil Barkod & Sayım</h1>
+<p>Telefon kamerasıyla okut, kayıtları biriktir ve Excel dosyası olarak dışa aktar.</p>
+<div class="panel">
+ <div class="row"><div><div class="small">Kayıt satırı</div><div class="stat" id="rowsCount">0</div></div><div><div class="small">Toplam adet</div><div class="stat" id="qtyCount">0</div></div></div>
+ <button id="start">📷 Kamerayı başlat / okut</button><video id="video" playsinline></video>
+ <div id="scanStatus">Kamera kapalı. Kamera kullanımı için HTTPS veya localhost gerekir (iPhone'da barındırılan sayfa HTTPS olmalı).</div>
+ <button id="stop" class="secondary">Kamerayı durdur</button>
+ <label for="manual">Barkod (manuel giriş de yapabilirsin)</label><input id="manual" placeholder="Barkodu yaz veya okut" autocomplete="off">
+ <div class="row"><div><label for="qty">Adet</label><input id="qty" type="number" min="1" value="1"></div><div><label for="location">Depo / raf (isteğe bağlı)</label><input id="location" placeholder="27A / raf"></div></div>
+ <button id="add">Kaydı ekle</button>
+</div>
+<div class="panel">
+ <label for="filter">Kayıt ara</label><input id="filter" placeholder="Barkod, raf...">
+ <div style="overflow-x:auto"><table><thead><tr><th>Barkod</th><th>Depo/raf</th><th>Adet</th><th></th></tr></thead><tbody id="tbody"></tbody></table></div>
+ <button id="export" class="secondary">⬇️ Excel ile açılabilir CSV indir</button>
+ <button id="backup" class="secondary">JSON yedek indir</button>
+ <button id="clear" class="danger">Tüm kayıtları sil</button>
+ <p class="small">Kayıtlar bu cihazın tarayıcısında tutulur. CSV, Excel ve Numbers ile açılabilir.</p>
+</div>
+<script>
+let records=[];let stream=null;let detector=null;let scanning=false;let lastCode="",lastTime=0;
+const $=id=>document.getElementById(id);
+function persist(){try{localStorage.setItem("mobileBarcodeInventory",JSON.stringify(records))}catch(e){alert("Cihazda kayıt saklanamadı.")}}
+function load(){try{records=JSON.parse(localStorage.getItem("mobileBarcodeInventory")||"[]")}catch(e){records=[]}render()}
+function render(){let filter=$("filter").value.trim().toLowerCase();let shown=records.filter(r=>(r.code+" "+r.loc).toLowerCase().includes(filter));$("tbody").innerHTML=shown.map(r=>`<tr><td>${esc(r.code)}</td><td>${esc(r.loc||"-")}</td><td>${r.qty}</td><td><button style="width:auto;padding:7px 10px;margin:0;background:#b42318" data-del="${r.id}">Sil</button></td></tr>`).join("");$("rowsCount").textContent=records.length;$("qtyCount").textContent=records.reduce((s,r)=>s+r.qty,0);document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{records=records.filter(r=>r.id!==b.dataset.del);persist();render()})}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function addCode(code){code=String(code||"").trim();if(!code)return;let qty=Math.max(1,parseInt($("qty").value)||1),loc=$("location").value.trim();let existing=records.find(r=>r.code===code&&r.loc===loc);if(existing)existing.qty+=qty;else records.unshift({id:String(Date.now())+Math.random(),code,loc,qty});persist();render();$("manual").value="";$("manual").focus();$("scanStatus").textContent="Eklendi: "+code}
+$("add").onclick=()=>addCode($("manual").value);
+$("manual").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addCode($("manual").value)}});
+$("filter").oninput=render;
+$("clear").onclick=()=>{if(confirm("Tüm kayıtları silmek istiyor musun?")){records=[];persist();render()}};
+$("export").onclick=()=>{if(!records.length){alert("Önce kayıt ekle.");return}let csv="Barkod;Depo/Raf;Adet\\r\\n"+records.map(r=>[r.code,r.loc,r.qty].map(v=>'"'+String(v).replaceAll('"','""')+'"').join(";")).join("\\r\\n");download(new Blob(["\\ufeff"+csv],{type:"text/csv;charset=utf-8"}),"barkod_sayim.csv")};
+$("backup").onclick=()=>download(new Blob([JSON.stringify(records,null,2)],{type:"application/json"}),"barkod_yedek.json");
+function download(blob,name){let a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$("stop").onclick=stop;
+async function start(){if(!("BarcodeDetector" in window)){ $("scanStatus").textContent="Bu tarayıcı yerleşik barkod taramasını desteklemiyor. iPhone Safari'de deneyin; destek yoksa manuel giriş veya bir tarayıcı uygulaması gerekir.";return}
+try{detector=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","code_39","qr_code","itf","codabar","data_matrix"]});stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});$("video").srcObject=stream;$("video").style.display="block";await $("video").play();scanning=true;$("scanStatus").textContent="Kamera açık. Barkodu kadraja al.";scanLoop()}catch(e){$("scanStatus").textContent="Kamera açılamadı: "+e.message+" — Kamera izni ve HTTPS bağlantısını kontrol edin."}}
+async function scanLoop(){if(!scanning)return;try{let codes=await detector.detect($("video"));if(codes.length){let code=codes[0].rawValue,now=Date.now();if(code!==lastCode||now-lastTime>1800){lastCode=code;lastTime=now;$("manual").value=code;addCode(code);$("scanStatus").textContent="Okundu ve kaydedildi: "+code}}}catch(e){}requestAnimationFrame(scanLoop)}
+function stop(){scanning=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("video").pause();$("video").srcObject=null;$("video").style.display="none";$("scanStatus").textContent="Kamera durduruldu."}
+$("start").onclick=start;load();
+</script>
+</body></html>
